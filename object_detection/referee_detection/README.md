@@ -1,56 +1,63 @@
 # Volleyball Vision Analytics: Referee Pose & Gesture Detection
 
-This module implements **Goal 1 (Approach 1)** of the **Volleyball Vision Analytics** project: automatically locating the end of rallies in beach volleyball broadcasts (*Beach Volleyball World*) by detecting the referee's point-awarding arm gestures.
+This module implements **Goal 1 (Approach 1)** of the **Volleyball Vision Analytics** project: automatically detecting the end of rallies in beach volleyball broadcasts (*Beach Volleyball World*) by classifying the referee's point-awarding arm gestures.
 
 ---
 
 ## 1. Pipeline Architecture (How It Works)
 
-Instead of running heavy video models across the entire stadium, the pipeline narrows down the problem in five clear steps:
+Instead of running heavy video models across the entire stadium, the pipeline narrows down the problem in clear, modular steps:
 
-1. **Static Region of Interest (ROI) Selection:**
-   Main broadcast cameras in beach volleyball remain mostly fixed during play. For each match (or camera angle), we define a bounding box `(x1, y1, x2, y2)` around the referee's stand once. Cropping to this ROI prevents players on the court and spectators in the background from distracting the pose model.
+1. **Clip Acquisition & Manual Annotation (`scripts/referee_df_video.py`):**
+   Match segments are downloaded from YouTube via `yt-dlp` and sampled every `0.5s` in an interactive OpenCV annotator. Hotkeys record `referee_visible` and the ground-truth `signal` (`none`, `point_left`, `point_right`, `fault`, `timeout`).
 
-2. **Lighting-Invariant Camera Cut Filter (HSV Color Palette):**
-   Sports broadcasts frequently cut to replays, close-ups, timeouts, or the crowd. To skip irrelevant frames, each frame is compared against a reference frame of the main court view. Because beach volleyball is played outdoors—where sunlight, clouds, or rain can suddenly change brightness and warmth—we compare **Hue and Saturation color palettes** (in HSV space, ignoring brightness/Value). A sharp drop in color-palette similarity indicates a camera cut and sets `referee_visible = 0`.
+2. **Referee Localization (Spatial Heuristic):**
+   Main broadcast cameras in beach volleyball remain mostly fixed during play, with the referee stand positioned in the upper-right region of the frame. Rather than tracking every player on the court, the pose extractor selects the highest person in the right-hand region (`centers_x > 0.55 * width`, minimum `centers_y`), falling back to the highest-confidence detection if needed.
 
-3. **Pose Estimation (`YOLO-pose`):**
-   On valid main-camera frames, a pretrained **YOLO-pose** model runs inside the referee ROI to detect upper-body keypoints: shoulders, elbows, and wrists.
+3. **Pose Estimation (`YOLO11n-pose`):**
+   On annotated frames, a pretrained **`YOLO11n-pose`** model extracts COCO upper-body skeleton keypoints: shoulders (`5, 6`), elbows (`7, 8`), and wrists (`9, 10`).
 
-4. **Feature Engineering over Short Windows (2–5 Seconds):**
-   A point-awarding signal is not a single static pose—it is a motion where the referee raises or extends an arm and holds it. From the raw keypoints, we compute geometric features (`left_arm_angle`, `right_arm_angle`) and aggregate temporal dynamics (`gesture_change`, peak extension, and hold duration) across **2–5 second sliding windows**.
+4. **Arm-Geometry Feature Engineering:**
+   From the raw keypoints, we compute 6 geometric features per frame:
+   * `l_elbow_deg`, `r_elbow_deg` — elbow angles in degrees ($0^\circ\text{--}180^\circ$).
+   * `l_wrist_above_sh`, `r_wrist_above_sh` — vertical wrist elevation relative to shoulders.
+   * `l_wrist_dx_sh`, `r_wrist_dx_sh` — horizontal wrist extension relative to shoulders.
 
-5. **ML Gesture Classification:**
-   A lightweight tabular machine learning classifier (e.g., Random Forest or Logistic Regression) trained on manually annotated referee signals predicts whether a point-awarding gesture occurred (`referee_signal = 1`) or not (`0`).
+5. **ML Gesture Classification (`scripts/train_referee_model.py`):**
+   A `RandomForestClassifier` (`n_estimators=300`, `class_weight="balanced"`) trained on the extracted pose features classifies each frame into `none`, `point_left`, or `point_right`.
+
+> **Planned Next-Stage Enhancements:** Adding an HSV color-palette camera-cut filter (to automatically skip replays/close-ups), temporal sliding-window features (`diff` / rolling stats over 2–5 s windows), `predict_proba` threshold tuning, and an annotated `demo_overlay.mp4` visualization for the poster session.
 
 ---
 
 ## 2. Module Outputs
 
-The pipeline produces two artifacts:
+1. **Structured Annotation Datasets (`data/referee/*_referee_df.csv`):**
+   * `match_id`, `clip_start_sec`, `clip_end_sec` — broadcast and segment identifiers.
+   * `frame_idx`, `timestamp_sec` — frame index and timestamp within the clip (`0.5s` step).
+   * `referee_visible` — binary flag (`1` if referee is visible, `0` otherwise).
+   * `x1`, `y1`, `x2`, `y2` — optional bounding-box fields (currently `NaN` in manual CSVs; pose localization is handled by `YOLO11n-pose`).
+   * `signal` — target label (`none`, `point_left`, `point_right`, `fault`, `timeout`).
 
-1. **Structured Dataset (`referee_df.csv`):**
-   Used for model training, quantitative evaluation against true rally-end timestamps, and comparison with the video-classification approach:
-   * `match_id`: Unique broadcast identifier.
-   * `observation_time`: Timestamp (in seconds) of the observation/window.
-   * `referee_visible`: Binary flag (`1` if main camera is active and referee keypoints are detected, `0` otherwise).
-   * `left_arm_angle` / `right_arm_angle`: Estimated arm angles in degrees ($0^\circ\text{--}180^\circ$).
-   * `gesture_change`: Temporal change indicator comparing current arm angles against preceding frames.
-   * `referee_signal`: Binary target/prediction (`1` = point-awarding gesture detected, `0` = neutral stance).
-
-2. **Annotated Visualization Video (`demo_overlay.mp4`):**
-   A rendered video clip showing the ROI bounding box, `YOLO-pose` skeleton keypoints on the referee, live arm angle readouts, and an on-screen alert banner when `referee_signal = 1` triggers. Used for visual debugging and presentation at the **Poster Session**.
+2. **Trained Model Bundle (`weights/referee_rf.pkl`):**
+   A serialized `joblib` dictionary containing the trained `RandomForestClassifier`, training-set feature medians (for leakage-free imputation), feature list, and training clip IDs.
 
 ---
 
-## 3. Training & Evaluation Criteria
+## 3. Dataset, Validation & Prototype Results
 
-* **Strict Match-Level Split (Zero Data Leakage):** Entire matches are assigned exclusively to either the training set or the test set. Clips from the same match are never mixed across splits.
-* **Two-Stage Development:** Code and feature extraction are first validated locally on short 5-minute test clips before scaling up to full matches on cloud GPU compute.
-* **Ground Truth & Metrics:** Because a referee signals *after* a rally ends, predictions are evaluated against manually annotated **actual rally-end timestamps** on unseen test matches:
-  * **False Positive Rate (FPR):** Target $< 15\%$ (avoiding false rally-end triggers during ongoing play).
-  * **Recall:** Share of actual rally endings successfully detected.
-  * **Timing Lag:** Average delay (in seconds) between the physical rally end and the detected referee gesture.
+* **Active Gameplay Clips (5 × 3-minute segments):** `match_001_300_480`, `match_001_900_1080`, `match_001_1320_1500`, `match_001_1500_1680`, `match_001_1800_1980` — **1,800 frames total** (`1,725` `none` / `95.8%`, `45` `point_left` / `2.5%`, `30` `point_right` / `1.7%`).
+* **Separate Control Clip:** `match_001_60_180` (`240` pure `none` frames from player introductions), excluded from training and used solely to test for false positives.
+* **Leakage-Free Splitting:** `StratifiedGroupKFold(n_splits=4)` grouped by 30-second windows (`clip_id + time_block`) so adjacent frames from the same gesture never leak between train and test. Feature medians are fit strictly on the training fold. *(When scaling to multiple matches, this will be upgraded to a strict match-level split.)*
+
+### Prototype Evaluation (Test Split, $n = 480$)
+
+| Model | Accuracy | Macro F1 | Minority Recall (`left` / `right`) | Control Clip `60_180` (`none`) |
+| :--- | :---: | :---: | :---: | :---: |
+| Majority Baseline (`none`) | 0.97 | 0.33 | 0.00 / 0.00 | — |
+| `YOLO11n-pose` + Random Forest | 0.97 | 0.33 | 0.00 / 0.00 | 240 / 240 (0 false positives) |
+
+* **Pose Keypoint Diagnostic:** `0.0%` missing (`NaN`) rate for `l_elbow_deg` and `r_elbow_deg` across all classes, confirming that low minority recall is driven by severe class imbalance and static single-frame features rather than failed pose detection.
 
 ---
 
@@ -58,30 +65,30 @@ The pipeline produces two artifacts:
 
 | Uncertain Situation | Pipeline Behavior | Data Representation |
 | :--- | :--- | :--- |
-| **Outdoor weather/lighting shifts (sun, clouds, rain)** | The camera filter relies on Hue-Saturation color palette histograms rather than raw RGB brightness, tolerating warmth/exposure changes without false camera-cut triggers. | Processed normally (`referee_visible = 1`). |
-| **Camera cuts to audience, replays, or timeouts** | Color-palette similarity against the main court reference drops sharply; pose estimation is skipped for those frames. | `referee_visible = 0`; angles and `gesture_change` set to `NaN`. |
-| **Broadcast cuts to a replay *before* the referee signals** | The model never hallucinates unseen gestures. The missed rally end is recorded as a broadcast coverage limitation during evaluation. | Counted as a False Negative against true rally-end timestamps. |
-| **Referee occluded or low keypoint confidence** | If shoulder/elbow/wrist confidence falls below threshold, the frame is marked unavailable rather than passing noisy coordinates to the classifier. | `referee_visible = 0` (features remain `NaN`). |
-| **Non-signal movements (wiping sweat, adjusting cap, holding pole)** | Brief or low-amplitude hand movements are filtered out by temporal aggregation over the 2–5 second window and the trained ML classifier. | `referee_signal = 0`. |
+| **Outdoor weather/lighting shifts (sun, clouds, rain)** | Planned HSV Hue-Saturation camera filter ignores brightness/Value shifts to avoid false camera-cut triggers. | Processed normally (`referee_visible = 1`). |
+| **Camera cuts to audience, replays, or timeouts** | Manual `n` key during labeling (and planned color-palette filter at inference) flags non-gameplay frames. | `referee_visible = 0`; `signal = none`. |
+| **Broadcast cuts to a replay *before* the referee signals** | The model never hallucinates unseen gestures; missed rally ends are recorded as a broadcast coverage limitation. | Counted as a False Negative against true rally-end timestamps. |
+| **Missing pose keypoints (`NaN`)** | Missing arm-geometry features are imputed using **training-set medians only** (never full-dataset statistics). | Imputed safely at train/test time without leakage. |
+| **Non-signal movements (wiping sweat, adjusting cap, holding pole)** | Controlled via the intro clip (`60_180`) and planned temporal aggregation over 2–5 second windows. | `signal = none` (0 false positives on `60_180`). |
 
 ---
 
 ## 5. Key Risks & Limitations
 
-* **Broadcast Coverage Ceiling:** In YouTube broadcasts, directors sometimes cut to player celebrations or instant replays before the referee raises their arm. This creates an unavoidable upper bound on maximum achievable recall for any referee-based method.
-* **Inherent Reaction Lag:** Human referees blow the whistle and signal $1\text{--}3\text{ seconds}$ *after* the ball hits the sand. Downstream users must account for this offset when jumping to rally endings.
-* **Camera Panning or Zooming:** While the main camera is mostly static, occasional zoom shifts can move the referee stand partially outside the initial ROI box, requiring a wider margin around the stand or per-segment ROI adjustment.
-* **Severe Class Imbalance:** Actual referee signals occupy roughly $5\%$ of total match duration, requiring class weighting or threshold tuning during ML training.
+* **Severe Class Imbalance:** Actual referee signals occupy only **4.2%** of active match frames (`95.8%` `none`), causing default probability thresholds to favor `none`.
+* **Static Single-Frame Features:** A referee signal is a temporal motion; adding frame-to-frame deltas (`diff`) and rolling windows is the top priority for lifting gesture recall.
+* **Broadcast Coverage Ceiling:** Directors sometimes cut to player celebrations or replays before the referee raises an arm, creating an unavoidable upper bound on recall.
+* **Inherent Reaction Lag:** Referees signal $1\text{--}3\text{ seconds}$ *after* the ball hits the sand; downstream rally-end timestamps must account for this offset.
 
 ---
 
-## 6. Folder Structure & Setup
+## 6. Folder Structure & How to Run
 
 ```text
 referee_detection/
-├── README.md                  # Module documentation (this file)
-├── scripts/                   # Scripts for ROI setup, YOLO-pose extraction, and ML training
-    └── extract_referee_poses.py
-│weights/                      # Local storage for .pt and classifier weights (ignored by Git)
-└── tests/                     # Notebooks and visual verification tests
-```
+├── README.md                       # Module documentation (this file)
+├── scripts/
+│   ├── referee_df_video.py         # YouTube clip downloader + OpenCV hotkey annotator
+│   └── train_referee_model.py      # YOLO11n-pose feature extraction + RF training & evaluation
+└── weights/
+    └── referee_rf.pkl              # Trained Random Forest model bundle
