@@ -55,13 +55,6 @@ Rather than training heavy end-to-end video neural networks from scratch on limi
 
 ---
 
-## Video Sources
-
-| # | Match / Clip | Link |
-| :--- | :--- | :--- |
-| 1 | ARG vs GER (Adelaide) | [Link](https://www.youtube.com/watch?v=8vfhH54ZOG0) |
-| 2 | FRA vs SWE (Saquarema) | [Link](https://youtu.be/kgWWtrI9D-8?si=0Kpf2dkFr_Ivm5nR) |
-
 ## 4. Repository Structure
 
 ```text
@@ -92,3 +85,11 @@ VolleyballVisionAnalytics/
     ├── ready_models/                       # Pretrained / finalized models for inference
     └── tests/
         └── yolo_tests.ipynb.py             # YOLO verification & testing script
+```
+
+## 5. Video Sources
+
+| # | Match / Clip | Link |
+|:--| :--- | :--- |
+| 1 | FRA vs SWE (Saquarema) | [Link](https://youtu.be/kgWWtrI9D-8?si=0Kpf2dkFr_Ivm5nR) |
+| 2 | ARG vs GER (Adelaide) | [Link](https://www.youtube.com/watch?v=8vfhH54ZOG0) |
