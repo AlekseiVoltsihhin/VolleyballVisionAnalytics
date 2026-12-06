@@ -140,10 +140,10 @@ def collect_ball_df(
 
 
 if __name__ == "__main__":
-    YOUTUBE_URL = "https://youtu.be/kgWWtrI9D-8?si=0Kpf2dkFr_Ivm5nR"
-    match_id = "match_001"
+    YOUTUBE_URL = "https://www.youtube.com/watch?v=oP94S0rCl8E"
+    match_id = "match_003"
     # Select a short active rally segment for frame-by-frame ball annotation
-    start_sec, end_sec = 644, 647
+    start_sec, end_sec = 694, 697
 
     clip_path = Path(f"data/clips/{match_id}_{start_sec}_{end_sec}.mp4")
 

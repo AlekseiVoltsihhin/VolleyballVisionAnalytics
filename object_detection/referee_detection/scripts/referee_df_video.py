@@ -23,7 +23,7 @@ def download_clip(url: str, start_sec: int, end_sec: int, out_path: Path) -> Pat
     return out_path
 
 
-# Opens an interactive OpenCV window to manually label referee hand signals at fixed time intervals.
+# Opens an interactive OpenCV window to manually label referee hand signals with undo support.
 def collect_referee_df(
     video_path: Path,
     match_id: str,
@@ -36,9 +36,10 @@ def collect_referee_df(
         raise RuntimeError(f"Failed to open video: {video_path}")
 
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     frame_step = max(1, int(round(fps * step_sec)))
+    target_frames = list(range(0, total_frames, frame_step))
 
-    # Hotkey mapping for fast manual signal labeling
     key_to_signal = {
         ord("0"): "none",
         ord("1"): "point_left",
@@ -46,63 +47,75 @@ def collect_referee_df(
         ord("3"): "fault",
         ord("4"): "timeout",
     }
+    valid_keys = set(key_to_signal.keys()) | {ord("n"), ord("b"), ord("q")}
 
     rows = []
-    frame_idx = 0
+    idx = 0
 
     try:
-        while True:
+        while idx < len(target_frames):
+            frame_idx = target_frames[idx]
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
             ret, frame = cap.read()
             if not ret:
                 break
 
-            if frame_idx % frame_step == 0:
-                timestamp_sec = round(frame_idx / fps, 3)
-                vis_frame = frame.copy()
-                cv2.putText(
-                    vis_frame,
-                    f"{match_id} | t={timestamp_sec}s | keys: 0-none 1-left 2-right 3-fault 4-timeout | q-stop",
-                    (20, 35),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
-                    (0, 255, 255),
-                    2,
-                )
-                cv2.imshow("referee_annotator", vis_frame)
-                key = cv2.waitKey(0) & 0xFF
+            timestamp_sec = round(frame_idx / fps, 3)
+            vis_frame = frame.copy()
+            cv2.putText(
+                vis_frame,
+                f"{match_id} | {idx + 1}/{len(target_frames)} | t={timestamp_sec}s | 0-4, n-not vis, b-back, q-stop",
+                (20, 35),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.65,
+                (0, 255, 255),
+                2,
+            )
+            cv2.imshow("referee_annotator", vis_frame)
 
-                if key == ord("q"):
+            # Ignore any accidental key presses
+            while True:
+                key = cv2.waitKey(0) & 0xFF
+                if key in valid_keys:
                     break
 
-                signal = key_to_signal.get(key, "none")
-                visible = 0 if signal == "none" and key == ord("n") else 1
+            if key == ord("q"):
+                break
 
-                rows.append({
-                    "match_id": match_id,
-                    "clip_start_sec": clip_start_sec,
-                    "clip_end_sec": clip_end_sec,
-                    "frame_idx": frame_idx,
-                    "timestamp_sec": timestamp_sec,
-                    "referee_visible": visible,
-                    "x1": np.nan,
-                    "y1": np.nan,
-                    "x2": np.nan,
-                    "y2": np.nan,
-                    "signal": signal,
-                })
+            # Step back one frame and remove the last recorded label
+            if key == ord("b"):
+                if idx > 0 and rows:
+                    rows.pop()
+                    idx -= 1
+                continue
 
-            frame_idx += 1
+            signal = key_to_signal.get(key, "none")
+            visible = 0 if key == ord("n") else 1
+
+            rows.append({
+                "match_id": match_id,
+                "clip_start_sec": clip_start_sec,
+                "clip_end_sec": clip_end_sec,
+                "frame_idx": frame_idx,
+                "timestamp_sec": timestamp_sec,
+                "referee_visible": visible,
+                "x1": np.nan,
+                "y1": np.nan,
+                "x2": np.nan,
+                "y2": np.nan,
+                "signal": signal,
+            })
+            idx += 1
     finally:
         cap.release()
         cv2.destroyAllWindows()
 
     return pd.DataFrame(rows)
 
-
 if __name__ == "__main__":
-    YOUTUBE_URL = "https://youtu.be/kgWWtrI9D-8?si=0Kpf2dkFr_Ivm5nR"
-    match_id = "match_001"
-    start_sec, end_sec = 1800, 1980  # 3-minute active gameplay segment with referee signals
+    YOUTUBE_URL = "https://www.youtube.com/watch?v=oP94S0rCl8E"
+    match_id = "match_003"
+    start_sec, end_sec = 2437, 2440  # 3-minute active gameplay segment with referee signals
     clip_path = Path(f"data/clips/{match_id}_{start_sec}_{end_sec}.mp4")
 
     if not clip_path.exists():
@@ -125,3 +138,4 @@ if __name__ == "__main__":
     referee_df.to_csv(out_csv, index=False)
     print(f"Saved {len(referee_df)} rows to {out_csv}")
     print(referee_df["signal"].value_counts())
+
