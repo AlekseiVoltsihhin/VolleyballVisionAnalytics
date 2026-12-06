@@ -9,24 +9,27 @@ This module implements **Goal 1 (Approach 1)** of the **Volleyball Vision Analyt
 Instead of running heavy video models across the entire stadium, the pipeline narrows down the problem in clear, modular steps:
 
 1. **Clip Acquisition & Manual Annotation (`scripts/referee_df_video.py`):**
-   Match segments are downloaded from YouTube via `yt-dlp` and sampled every `0.5s` in an interactive OpenCV annotator. Hotkeys record `referee_visible` and the ground-truth `signal` (`none`, `point_left`, `point_right`, `fault`, `timeout`).
+   Match segments are downloaded from YouTube via `yt-dlp` and sampled every `0.5s` in an interactive OpenCV annotator. Hotkeys record `referee_visible` and the ground-truth `signal` (`none`, `point_left`, `point_right`).
 
-2. **Referee Localization (Spatial Heuristic):**
-   Main broadcast cameras in beach volleyball remain mostly fixed during play, with the referee stand positioned in the upper-right region of the frame. Rather than tracking every player on the court, the pose extractor selects the highest person in the right-hand region (`centers_x > 0.55 * width`, minimum `centers_y`), falling back to the highest-confidence detection if needed.
+2. **Cached ROI Localization (`data/referee_rois.json`):**
+   Main broadcast cameras remain mostly fixed during rallies. Once per match, the user scrubs to a clean frame and draws a bounding box around the referee stand (leaving space for extended arms). Coordinates are cached in `referee_rois.json` and reused across all clips from that match. Inside the cropped ROI, the person with the largest bounding box is selected.
 
 3. **Pose Estimation (`YOLO11n-pose`):**
-   On annotated frames, a pretrained **`YOLO11n-pose`** model extracts COCO upper-body skeleton keypoints: shoulders (`5, 6`), elbows (`7, 8`), and wrists (`9, 10`).
+   On the cropped ROI, **`YOLO11n-pose`** extracts COCO upper-body keypoints: shoulders (`5, 6`), elbows (`7, 8`), and wrists (`9, 10`). Low-confidence keypoints (`conf < 0.35`) are masked as `NaN` to suppress skeleton noise.
 
-4. **Arm-Geometry Feature Engineering:**
-   From the raw keypoints, we compute 6 geometric features per frame:
+4. **Scale-Invariant Arm-Geometry Feature Engineering:**
+   From the filtered keypoints, we compute **10 geometric features** normalized by shoulder width (`sh_width`) for invariance to camera zoom:
    * `l_elbow_deg`, `r_elbow_deg` — elbow angles in degrees ($0^\circ\text{--}180^\circ$).
-   * `l_wrist_above_sh`, `r_wrist_above_sh` — vertical wrist elevation relative to shoulders.
-   * `l_wrist_dx_sh`, `r_wrist_dx_sh` — horizontal wrist extension relative to shoulders.
+   * `l_wrist_above_sh`, `r_wrist_above_sh` — normalized vertical wrist elevation relative to shoulders.
+   * `l_wrist_dx_sh`, `r_wrist_dx_sh` — normalized horizontal wrist extension relative to shoulders.
+   * `l_elbow_above_sh`, `r_elbow_above_sh` — normalized vertical elbow elevation relative to shoulders.
+   * `wrists_dist`, `wrist_asym_y` — normalized distance and vertical asymmetry between wrists.
 
 5. **ML Gesture Classification (`scripts/train_referee_model.py`):**
-   A `RandomForestClassifier` (`n_estimators=300`, `class_weight="balanced"`) trained on the extracted pose features classifies each frame into `none`, `point_left`, or `point_right`.
+   A regularized `RandomForestClassifier` (`n_estimators=300`, `max_depth=10`, `min_samples_leaf=4`, `max_features="sqrt"`) with custom class weights (`8.0` for gestures, `1.0` for `none`) and a confidence threshold (`conf_thresh = 0.40`) classifies each frame.
 
-> **Planned Next-Stage Enhancements:** Adding an HSV color-palette camera-cut filter (to automatically skip replays/close-ups), temporal sliding-window features (`diff` / rolling stats over 2–5 s windows), `predict_proba` threshold tuning, and an annotated `demo_overlay.mp4` visualization for the poster session.
+6. **Real-Time Video Inference & Smoothing (`scripts/test_referee_video.py`):**
+   During video testing, a sliding-window **`SignalSmoother`** averages class probabilities over `~0.4s` of consecutive frames to eliminate single-frame flicker while visualizing the ROI box, arm skeleton, and predicted signal.
 
 ---
 
@@ -44,21 +47,25 @@ Instead of running heavy video models across the entire stadium, the pipeline na
 
 ---
 
-## 3. Dataset, Validation & Prototype Results
+## 3. Dataset, Modernization & Final Results
 
-* **Active Gameplay Clips (5 × 3-minute segments):** `match_001_300_480`, `match_001_900_1080`, `match_001_1320_1500`, `match_001_1500_1680`, `match_001_1800_1980` — **1,800 frames total** (`1,725` `none` / `95.8%`, `45` `point_left` / `2.5%`, `30` `point_right` / `1.7%`).
-* **Separate Control Clip:** `match_001_60_180` (`240` pure `none` frames from player introductions), excluded from training and used solely to test for false positives.
-* **Leakage-Free Splitting:** `StratifiedGroupKFold(n_splits=4)` grouped by 30-second windows (`clip_id + time_block`) so adjacent frames from the same gesture never leak between train and test. Feature medians are fit strictly on the training fold. *(When scaling to multiple matches, this will be upgraded to a strict match-level split.)*
+### Key Problems Solved (Prototype -> Final Model)
+* **Replaced Fragile Spatial Heuristic with Cached ROI:** Cropping around the referee stand (`referee_rois.json`) eliminated background player/spectator interference and improved pose stability.
+* **Resolved High `NaN` Rate (~50%) from Broadcast Highlights:** Older annotated clips contained replay/close-up frames where the referee disappeared from the ROI. Dropping frames where both elbow angles are missing (`dropna(how="all")`) cleaned the dataset to **2,040 valid frames** (`1,841` `none`, `115` `point_right`, `84` `point_left`) across **16 gameplay clips** (`match_001`–`match_003`), reducing `NaN` rates to `0–1%` (left elbow) and `4–17%` (right elbow).
+* **Upgraded to 10 Scale-Invariant Features:** Normalizing wrist/elbow offsets by shoulder width and adding `wrist_asym_y` + `wrists_dist` made the classifier robust across different matches and zoom levels.
+* **Handled Severe Class Imbalance:** Tuning custom class weights (`8.0` for gestures) and lowering `conf_thresh` to `0.40` lifted minority gesture recall from `0.00` to `0.32–0.36` on frame-level evaluation without introducing false positives on the control clip.
+* **Added Temporal Smoothing for Inference:** Implemented `SignalSmoother` in `test_referee_video.py` so real-world video predictions trigger cleanly on the peak of a gesture without single-frame jitter.
 
-### Prototype Evaluation (Test Split, $n = 480$)
+### Evaluation Progression (Test Split)
 
-| Model | Accuracy | Macro F1 | Minority Recall (`left` / `right`) | Control Clip `60_180` (`none`) |
-| :--- | :---: | :---: | :---: | :---: |
-| Majority Baseline (`none`) | 0.97 | 0.33 | 0.00 / 0.00 | — |
-| `YOLO11n-pose` + Random Forest | 0.97 | 0.33 | 0.00 / 0.00 | 240 / 240 (0 false positives) |
+| Model Version | Dataset | Accuracy | Macro F1 | Recall (`left` / `right`) | Control Clip `60_180` (`none`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Majority Baseline (`none`) | 5 clips | 0.97 | 0.33 | 0.00 / 0.00 | — |
+| Prototype (Heuristic + 6 Raw Features) | 5 clips ($n = 480$) | 0.97 | 0.33 | 0.00 / 0.00 | 240 / 240 (0 FP) |
+| **Final (ROI + 10 Norm. Features + `dropna` + Tuned RF)** | **16 clips ($n = 460$)** | **0.89** | **0.59** | **0.36 / 0.32** | **240 / 240 (0 FP)** |
 
-* **Pose Keypoint Diagnostic:** `0.0%` missing (`NaN`) rate for `l_elbow_deg` and `r_elbow_deg` across all classes, confirming that low minority recall is driven by severe class imbalance and static single-frame features rather than failed pose detection.
-
+* **Zero Left/Right Confusion:** On the test split, `point_left` (`0.69` precision) and `point_right` (`0.38` precision) are never confused with each other (`0` cross-class errors).
+* **Frame-Level vs. Event-Level Recall:** Because gestures last 1–2 seconds, transition frames (raising/lowering the arm) are conservatively predicted as `none`, while the peak of the gesture is reliably captured on video.
 ---
 
 ## 4. Handling Uncertain Situations (Edge Cases)
@@ -81,14 +88,3 @@ Instead of running heavy video models across the entire stadium, the pipeline na
 * **Inherent Reaction Lag:** Referees signal $1\text{--}3\text{ seconds}$ *after* the ball hits the sand; downstream rally-end timestamps must account for this offset.
 
 ---
-
-## 6. Folder Structure & How to Run
-
-```text
-referee_detection/
-├── README.md                       # Module documentation (this file)
-├── scripts/
-│   ├── referee_df_video.py         # YouTube clip downloader + OpenCV hotkey annotator
-│   └── train_referee_model.py      # YOLO11n-pose feature extraction + RF training & evaluation
-└── weights/
-    └── referee_rf.pkl              # Trained Random Forest model bundle

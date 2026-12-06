@@ -96,3 +96,12 @@ VolleyballVisionAnalytics/
 | 3 | USA vs SUI (Saquarema) | [Link](https://www.youtube.com/watch?v=oP94S0rCl8E)      |
 | 4 | SWE vs NOR (Ostrava ) | [Link](https://www.youtube.com/watch?v=oP94S0rCl8E)      |
 
+## 6. Results
+
+### Referee Gesture Detection (`YOLO11n-pose` + Random Forest)
+| Point Left (`point_left`) | Point Right (`point_right`) |
+|:-------------------------:|:---------------------------:|
+| ![Point Left](img_2.png)  |   ![Point Right](img.png)   |
+
+### Ball Tracking & Visibility (`YOLO11m` + Random Forest)
+![Ball Trajectory](img_1.png)

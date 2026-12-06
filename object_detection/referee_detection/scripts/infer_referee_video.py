@@ -173,7 +173,7 @@ def main():
     roi_file = scripts_dir / "data" / "referee_rois.json"
 
     # Choose any clip from data/clips to test
-    video_path = scripts_dir / "data" / "clips" / "match_003_0_180.mp4"
+    video_path = scripts_dir / "data" / "clips" / "match_002_180_360.mp4"
     match_id = "_".join(video_path.stem.split("_")[:2])
 
     bundle = joblib.load(model_path)
@@ -181,7 +181,7 @@ def main():
     medians = bundle["medians"]
     feature_cols = bundle["features"]
 
-    yolo_model = YOLO("yolo11n-pose.pt")
+    yolo_model = YOLO("yolo11s-pose.pt")
     roi = get_roi(match_id, video_path, roi_file)
 
     cap = cv2.VideoCapture(str(video_path))
@@ -193,7 +193,7 @@ def main():
     smoother = SignalSmoother(
         classes=clf.classes_,
         window_size=max(3, int(round(fps * 0.4))),
-        conf_thresh=0.55,
+        conf_thresh=0.4,
     )
 
     paused = False
