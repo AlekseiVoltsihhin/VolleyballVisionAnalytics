@@ -94,7 +94,7 @@ VolleyballVisionAnalytics/
 | 1 | FRA vs SWE (Saquarema) | [Link](https://youtu.be/kgWWtrI9D-8?si=0Kpf2dkFr_Ivm5nR) |
 | 2 | ARG vs GER (Adelaide)  | [Link](https://www.youtube.com/watch?v=8vfhH54ZOG0)      |
 | 3 | USA vs SUI (Saquarema) | [Link](https://www.youtube.com/watch?v=oP94S0rCl8E)      |
-| 4 | SWE vs NOR (Ostrava ) | [Link](https://www.youtube.com/watch?v=oP94S0rCl8E)      |
+| 4 | SWE vs NOR (Ostrava ) | [Link](https://youtu.be/OwwwaKYC4RY?si=cBnXERyg67OSBlvG)      |
 
 ## 6. Results
 
