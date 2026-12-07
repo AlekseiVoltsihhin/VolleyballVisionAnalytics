@@ -7,7 +7,7 @@ from speed_estimation import SpeedEstimator, load_calibration
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--annotations', type=Path, default=Path(__file__).parent/'data'/'annotations')
+    parser.add_argument('--annotations', type=Path, default=Path(__file__).resolve().parent.parent/'data'/'annotations')
     parser.add_argument('--output', type=Path, default=Path('speed_results.csv'))
     parser.add_argument('--max-pairs', type=int, choices=[1,3], default=1)
     args = parser.parse_args()

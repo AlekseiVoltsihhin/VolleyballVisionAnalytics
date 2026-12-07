@@ -4,15 +4,15 @@ Experimental prototype for beach volleyball: estimate the speed of a near-net at
 
 ## Setup and usage
 
-Run from `object_detection/ball_tracking/scripts` in the IDS Python environment. Dependencies: numpy, pandas, scipy, opencv-python; video mode additionally needs ultralytics, torch, joblib and scikit-learn==1.7.2 (the version used to train the saved Random Forest). The existing `../weights/ball_visible_rf.pkl` is needed for video mode. Ultralytics may download `yolo11m.pt` on first use. Supply the actual clip locally; videos and generated outputs are not committed.
+Run from the shared parent directory `object_detection/ball_tracking/scripts` (not from `ball_speed_estimation/`) in the IDS Python environment. Dependencies: numpy, pandas, scipy, opencv-python; video mode additionally needs ultralytics, torch, joblib and scikit-learn==1.7.2 (the version used to train the saved Random Forest). The existing `../weights/ball_visible_rf.pkl` is needed for video mode. Ultralytics may download `yolo11m.pt` on first use. Supply the actual clip locally; videos and generated outputs are not committed.
 
 ```cmd
-python infer_ball_speed.py data/clips/match_003_2437_2440.mp4 --match-id 003
-python infer_ball_speed.py speed_outputs/match_003_2437_2440_predictions.csv --match-id 003 --max-gap 2
-python test_batch.py --max-pairs 3 --output speed_results.csv
+python ball_speed_estimation/infer_ball_speed.py data/clips/match_003_2437_2440.mp4 --match-id 003
+python ball_speed_estimation/infer_ball_speed.py speed_outputs/match_003_2437_2440_predictions.csv --match-id 003 --max-gap 2
+python ball_speed_estimation/test_batch.py --max-pairs 3 --output speed_outputs/speed_results.csv
 ```
 
-The first command runs YOLO + Random Forest and saves the raw coordinates and speed result in `speed_outputs/`. The second reuses the saved coordinates without running YOLO, with optional interpolation; it also works with manual annotation CSVs. `--max-gap` accepts 0 (default), 1 or 2. Interpolated samples are flagged in a separate CSV, and result JSON includes their count among fitted observations. The third command processes annotation CSVs in `data/annotations/`. `--max-pairs 1` is the frozen baseline; `3` permits fallback to two additional pairs when earlier pairs fail physical checks. `null` in result JSON means no accepted reconstruction, not absence of an attack.
+The first command runs YOLO + Random Forest and saves the raw coordinates and speed result in `speed_outputs/`. The second reuses the saved coordinates without running YOLO, with optional interpolation; it also works with manual annotation CSVs. `--max-gap` accepts 0 (default), 1 or 2. Interpolated samples are flagged in a separate CSV, and result JSON includes their count among fitted observations. Create `speed_outputs/` first if running the batch command alone. The third command processes annotation CSVs in `data/annotations/`. `--max-pairs 1` is the frozen baseline; `3` permits fallback to two additional pairs when earlier pairs fail physical checks. `null` in result JSON means no accepted reconstruction, not absence of an attack.
 
 ## Method and input contract
 
@@ -36,6 +36,6 @@ For match 003 the YOLO-only ablation returned the same number of detections (14/
 Reproduce the additional experiments:
 
 ```cmd
-python infer_ball_speed_ablation.py data/clips/match_003_2437_2440.mp4 --match-id 003 --no-rf
-python interpolation_experiment.py speed_outputs/match_003_2437_2440_predictions.csv --match-id 003
+python ball_speed_estimation/infer_ball_speed_ablation.py data/clips/match_003_2437_2440.mp4 --match-id 003 --no-rf
+python ball_speed_estimation/interpolation_experiment.py speed_outputs/match_003_2437_2440_predictions.csv --match-id 003
 ```
