@@ -21,7 +21,7 @@
 Manual analysis of beach volleyball matches is slow and repetitive. **Volleyball Vision Analytics** is an end-to-end computer-vision and machine-learning pipeline that processes YouTube broadcast footage (*Beach Volleyball World*) to automate two core analytics tasks:
 
 1. **Goal 1 — Referee Pose & Gesture Detection (`referee_detection/`):**
-   Automatically locate rally endings by detecting and classifying the referee's point-awarding arm gestures (`none`, `point_left`, `point_right`).
+   Detect and classify the referee's point-awarding arm gestures (`none`, `point_left`, `point_right`).
 2. **Goal 2 — Ball Tracking, Visibility & Speed (`ball_tracking/`):**
    Track frame-by-frame ball coordinates during active rallies, calculate pixel-level ball speed (`px/s`), and classify whether the ball is visible (`1`) or occluded/blurred/out of frame (`0`).
 
