@@ -1,19 +1,25 @@
-"""Estimate attack speed from a calibrated clip or sampled coordinates."""
+"""Estimate attack speed from a calibrated 50 FPS, 1920x1080 clip."""
 import argparse
 import json
+import sys
 from pathlib import Path
+
+# Shared tracking code remains in the parent scripts directory.
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(1, str(SCRIPTS_DIR))
 
 import cv2
 import joblib
 import numpy as np
 import pandas as pd
-from interpolation_experiment import interpolate_short_gaps
+from ultralytics import YOLO
+
+from infer_ball_video import extract_patch_features
 from speed_estimation import SpeedEstimator, load_calibration
 
 
-def collect_coordinates(video_path, model_path):
-    from ultralytics import YOLO
-    from infer_ball_video import extract_patch_features
+def collect_coordinates(video_path, model_path, use_rf=True):
     cap = cv2.VideoCapture(str(video_path))
     try:
         if not cap.isOpened():
@@ -24,10 +30,11 @@ def collect_coordinates(video_path, model_path):
         if not np.isclose(fps, 50, atol=0.01) or size != (1920, 1080):
             raise ValueError(f"Expected 50 FPS and 1920x1080; got {fps} FPS, {size}")
 
-        bundle = joblib.load(model_path)
-        clf = bundle['model']
-        medians = bundle['medians']
-        feature_cols = bundle['features']
+        if use_rf:
+            bundle = joblib.load(model_path)
+            clf = bundle['model']
+            medians = bundle['medians']
+            feature_cols = bundle['features']
         yolo_model = YOLO('yolo11m.pt')
         prev_gray = None
         last_pos = None
@@ -42,23 +49,31 @@ def collect_coordinates(video_path, model_path):
             result = yolo_model(frame, classes=[32], conf=0.05,
                                 imgsz=1920, verbose=False)[0]
             detected_pos = None
+            yolo_conf = np.nan
             if result.boxes is not None and len(result.boxes.xyxy) > 0:
                 best_idx = int(np.argmax(result.boxes.conf.cpu().numpy()))
+                yolo_conf = float(result.boxes.conf.cpu().numpy()[best_idx])
                 x1, y1, x2, y2 = result.boxes.xyxy.cpu().numpy()[best_idx]
                 detected_pos = ((x1+x2)*0.5, (y1+y2)*0.5)
                 last_pos = detected_pos
             cx, cy = detected_pos if detected_pos is not None else (
                 last_pos if last_pos is not None else (np.nan, np.nan))
-            features = extract_patch_features(frame, prev_gray, cx, cy)
-            X = pd.DataFrame([features]).reindex(columns=feature_cols).fillna(medians)
-            prob_vis = float(clf.predict_proba(X)[0][1])
-            visible = detected_pos is not None and prob_vis >= 0.50
+            prob_vis = np.nan
+            if use_rf:
+                features = extract_patch_features(frame, prev_gray, cx, cy)
+                X = pd.DataFrame([features]).reindex(columns=feature_cols).fillna(medians)
+                prob_vis = float(clf.predict_proba(X)[0][1])
+            visible = detected_pos is not None and (not use_rf or prob_vis >= 0.50)
             if frame_idx % 3 == 0:
                 rows.append(dict(frame_idx=frame_idx, timestamp_sec=frame_idx/50,
                                  ball_visible=int(visible),
                                  ball_x=float(cx) if visible else np.nan,
                                  ball_y=float(cy) if visible else np.nan,
-                                 prob_vis=prob_vis))
+                                 prob_vis=prob_vis,
+                                 yolo_detected=int(detected_pos is not None),
+                                 yolo_conf=yolo_conf,
+                                 yolo_x=float(cx) if detected_pos is not None else np.nan,
+                                 yolo_y=float(cy) if detected_pos is not None else np.nan))
             prev_gray = curr_gray
             frame_idx += 1
             if frame_idx % 10 == 0:
@@ -71,43 +86,29 @@ def collect_coordinates(video_path, model_path):
 
 
 def main():
-    scripts_dir = Path(__file__).resolve().parent
+    scripts_dir = SCRIPTS_DIR
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('video', type=Path, help='MP4 clip or CSV of sampled coordinates')
-    parser.add_argument('--max-gap', type=int, choices=[0, 1, 2], default=0,
-                        help='Optional maximum number of consecutive missing samples to interpolate')
+    parser.add_argument('video', type=Path)
     parser.add_argument('--match-id', required=True, choices=['001','002','003','004'],
                         help='Calibration for the actual camera view')
     parser.add_argument('--output-dir', type=Path, default=scripts_dir/'speed_outputs')
+    parser.add_argument('--no-rf', action='store_true', help='Experimental YOLO-only mode')
     args = parser.parse_args()
+    mode = 'yolo_only' if args.no_rf else 'yolo_rf'
+    args.output_dir = args.output_dir / 'ablation' / mode
+    print(f'Mode: {mode}', flush=True)
     estimator = SpeedEstimator(load_calibration(args.match_id))
     args.output_dir.mkdir(parents=True, exist_ok=True)
     stem = args.video.stem
-    csv_input = args.video.suffix.lower() == '.csv'
-    if csv_input:
-        df = pd.read_csv(args.video)
-    else:
-        df = collect_coordinates(args.video, scripts_dir.parent/'weights'/'ball_visible_rf.pkl')
-        csv_path = args.output_dir / f'{stem}_predictions.csv'
-        df.to_csv(csv_path, index=False)
-        print(f'Coordinates saved: {csv_path}', flush=True)
+    csv_path = args.output_dir / f'{stem}_predictions.csv'
+    json_path = args.output_dir / f'{stem}_speed.json'
+    df = collect_coordinates(args.video, scripts_dir.parent/'weights'/'ball_visible_rf.pkl', use_rf=not args.no_rf)
+    df.to_csv(csv_path, index=False)
+    print(f'YOLO detections: {df.yolo_detected.sum()}/{len(df)}', flush=True)
     print(f'Visible samples: {df.ball_visible.sum()}/{len(df)}', flush=True)
-    suffix = f'_interp{args.max_gap}' if args.max_gap else ''
-    json_path = args.output_dir / f'{stem}{suffix}_speed.json'
-    if args.max_gap:
-        df = interpolate_short_gaps(df, args.max_gap)
-        interp_path = args.output_dir / f'{stem}{suffix}_coordinates.csv'
-        df.to_csv(interp_path, index=False)
-        print(f'Interpolated samples: {int(df.is_interpolated.sum())}; saved: {interp_path}', flush=True)
+    print(f'Coordinates saved: {csv_path}', flush=True)
     print('Estimating speed...', flush=True)
     result = estimator.analyze(df, clip_id=stem, max_pairs=3)
-    if result is not None:
-        fit = df[(df.frame_idx >= result['start_frame']) &
-                 (df.frame_idx <= result['end_frame']) & (df.ball_visible == 1)]
-        result['interpolated_observations'] = int(fit.is_interpolated.sum()) if 'is_interpolated' in fit else 0
-        result['observed_fit_samples'] = len(fit) - result['interpolated_observations']
-        result['max_gap'] = args.max_gap
-        print(f"Fit observations: {len(fit)}; interpolated: {result['interpolated_observations']}")
     def convert(value):
         if isinstance(value, np.ndarray):
             return value.tolist()
