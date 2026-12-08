@@ -1,0 +1,40 @@
+{
+  "model_name": "model_v7",
+  "train_matches": [
+    "match_01",
+    "match_02",
+    "match_03",
+    "match_04"
+  ],
+  "split_match": "match_05",
+  "test_matches": [
+    "match_06"
+  ],
+  "split_information": {
+    "match": "match_05",
+    "train_ratio": 0.5,
+    "video_duration": 2619.36,
+    "split_time": 1309.68,
+    "training_clips": 558,
+    "validation_clips": 509,
+    "excluded_clips": 1
+  },
+  "feature_batch_size": 4,
+  "batch_size": 24,
+  "epochs": 50,
+  "learning_rate": 0.003,
+  "weight_decay": 0.0,
+  "early_stopping": false,
+  "patience": 15,
+  "seed": 42,
+  "deterministic": true,
+  "selection_metric": "clip_f1",
+  "weights": "R3D_18_Weights.KINETICS400_V1",
+  "dataset_signatures": {
+    "match_01": "6a75bc11a3cb48a812bfcf899774b5b7b789f35b48ab2772ae8744fa7ed26361",
+    "match_02": "d033e63676fe514c85a7b17238b62ba9539a8a9da617125c73a9505e9c04479a",
+    "match_03": "86eaf716fc2185931bbb3eaa9cf4b9db92301f9bd14475aee63f4af3302aa28d",
+    "match_04": "6a60055ababc185894a2bc83094432140c31b5322c2d7d950fd98610993b6aaf",
+    "match_05": "d19b45b8e16b8efe99f484c9c6e16b354ae69507174b6244868d3de63a352bcd"
+  }
+}

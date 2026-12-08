@@ -1,3 +1,6 @@
+video_classification/data/clips/
+.venv/
+__pycache__/
 .idea/
 *.mp4
 *.pt
