@@ -1,0 +1,3 @@
+video_classification/data/clips/
+.venv/
+__pycache__/
