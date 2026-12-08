@@ -4,8 +4,7 @@ Experimental prototype for beach volleyball: estimate the speed of a near-net at
 
 ## Setup and usage
 
-Run from the shared parent directory `object_detection/ball_tracking/scripts` (not from `ball_speed_estimation/`) in the IDS Python environment. Dependencies: numpy, pandas, scipy, opencv-python; video mode additionally needs ultralytics, torch, joblib and scikit-learn==1.7.2 (the version used to train the saved Random Forest). The existing `../weights/ball_visible_rf.pkl` is needed for video mode. Ultralytics may download `yolo11m.pt` on first use. Supply the actual clip locally; videos and generated outputs are not committed.
-
+Run from the shared parent directory `object_detection/ball_tracking` (not from `ball_speed_estimation/`) in the IDS Python environment. Dependencies: numpy, pandas, scipy, opencv-python; video mode additionally needs ultralytics, torch, joblib and scikit-learn==1.7.2 (the version used to train the saved Random Forest). The existing `ball_detection/weights/ball_visible_rf.pkl` is needed for video mode. Ultralytics may download `yolo11m.pt` on first use. Supply the actual clip locally; videos and generated outputs are not committed.
 ```cmd
 python ball_speed_estimation/infer_ball_speed.py data/clips/match_003_2437_2440.mp4 --match-id 003
 python ball_speed_estimation/infer_ball_speed.py speed_outputs/match_003_2437_2440_predictions.csv --match-id 003 --max-gap 2

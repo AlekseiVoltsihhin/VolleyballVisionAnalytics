@@ -4,10 +4,11 @@ import json
 import sys
 from pathlib import Path
 
-# Shared tracking code remains in the parent scripts directory.
-SCRIPTS_DIR = Path(__file__).resolve().parent.parent
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(1, str(SCRIPTS_DIR))
+# Shared tracking code remains in the parent ball_detection directory.
+BASE_DIR = Path(__file__).resolve().parent.parent
+DETECTION_DIR = BASE_DIR / "ball_detection"
+if str(DETECTION_DIR) not in sys.path:
+    sys.path.insert(1, str(DETECTION_DIR))
 
 import cv2
 import joblib
@@ -34,7 +35,7 @@ def collect_coordinates(video_path, model_path):
         clf = bundle['model']
         medians = bundle['medians']
         feature_cols = bundle['features']
-        yolo_model = YOLO('yolo11m.pt')
+        yolo_model = YOLO(str(DETECTION_DIR / "yolo11m.pt"))
         prev_gray = None
         last_pos = None
         rows = []
@@ -77,14 +78,13 @@ def collect_coordinates(video_path, model_path):
 
 
 def main():
-    scripts_dir = SCRIPTS_DIR
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('video', type=Path, help='MP4 clip or CSV of sampled coordinates')
     parser.add_argument('--max-gap', type=int, choices=[0, 1, 2], default=0,
                         help='Optional maximum number of consecutive missing samples to interpolate')
     parser.add_argument('--match-id', required=True, choices=['001','002','003','004'],
                         help='Calibration for the actual camera view')
-    parser.add_argument('--output-dir', type=Path, default=scripts_dir/'speed_outputs')
+    parser.add_argument('--output-dir', type=Path, default=BASE_DIR / 'speed_outputs')
     args = parser.parse_args()
     estimator = SpeedEstimator(load_calibration(args.match_id))
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -93,7 +93,7 @@ def main():
     if csv_input:
         df = pd.read_csv(args.video)
     else:
-        df = collect_coordinates(args.video, scripts_dir.parent/'weights'/'ball_visible_rf.pkl')
+        df = collect_coordinates(args.video, DETECTION_DIR / 'weights' / 'ball_visible_rf.pkl')
         csv_path = args.output_dir / f'{stem}_predictions.csv'
         df.to_csv(csv_path, index=False)
         print(f'Coordinates saved: {csv_path}', flush=True)

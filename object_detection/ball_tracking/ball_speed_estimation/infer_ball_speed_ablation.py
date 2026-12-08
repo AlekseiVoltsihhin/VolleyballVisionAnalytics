@@ -4,10 +4,11 @@ import json
 import sys
 from pathlib import Path
 
-# Shared tracking code remains in the parent scripts directory.
-SCRIPTS_DIR = Path(__file__).resolve().parent.parent
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(1, str(SCRIPTS_DIR))
+# Shared tracking code remains in the parent ball_detection directory.
+BASE_DIR = Path(__file__).resolve().parent.parent
+DETECTION_DIR = BASE_DIR / "ball_detection"
+if str(DETECTION_DIR) not in sys.path:
+    sys.path.insert(1, str(DETECTION_DIR))
 
 import cv2
 import joblib
@@ -35,7 +36,7 @@ def collect_coordinates(video_path, model_path, use_rf=True):
             clf = bundle['model']
             medians = bundle['medians']
             feature_cols = bundle['features']
-        yolo_model = YOLO('yolo11m.pt')
+        yolo_model = YOLO(str(DETECTION_DIR / "yolo11m.pt"))
         prev_gray = None
         last_pos = None
         rows = []
@@ -86,12 +87,11 @@ def collect_coordinates(video_path, model_path, use_rf=True):
 
 
 def main():
-    scripts_dir = SCRIPTS_DIR
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('video', type=Path)
     parser.add_argument('--match-id', required=True, choices=['001','002','003','004'],
                         help='Calibration for the actual camera view')
-    parser.add_argument('--output-dir', type=Path, default=scripts_dir/'speed_outputs')
+    parser.add_argument('--output-dir', type=Path, default=BASE_DIR / 'speed_outputs')
     parser.add_argument('--no-rf', action='store_true', help='Experimental YOLO-only mode')
     args = parser.parse_args()
     mode = 'yolo_only' if args.no_rf else 'yolo_rf'
@@ -102,7 +102,7 @@ def main():
     stem = args.video.stem
     csv_path = args.output_dir / f'{stem}_predictions.csv'
     json_path = args.output_dir / f'{stem}_speed.json'
-    df = collect_coordinates(args.video, scripts_dir.parent/'weights'/'ball_visible_rf.pkl', use_rf=not args.no_rf)
+    df = collect_coordinates(args.video, DETECTION_DIR / 'weights' / 'ball_visible_rf.pkl', use_rf=not args.no_rf)
     df.to_csv(csv_path, index=False)
     print(f'YOLO detections: {df.yolo_detected.sum()}/{len(df)}', flush=True)
     print(f'Visible samples: {df.ball_visible.sum()}/{len(df)}', flush=True)

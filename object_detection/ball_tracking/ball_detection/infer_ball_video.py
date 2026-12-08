@@ -76,10 +76,11 @@ def extract_patch_features(
 
 def main():
     scripts_dir = Path(__file__).resolve().parent
-    model_path = scripts_dir.parent / "weights" / "ball_visible_rf.pkl"
+    data_dir = scripts_dir.parent / "data"
 
+    model_path = scripts_dir / "weights" / "ball_visible_rf.pkl"
     # Choose any clip from data/clips to test
-    video_path = scripts_dir / "data" / "clips" / "match_004_110_113.mp4"
+    video_path = data_dir / "clips" / "match_004_110_113.mp4"
 
     bundle = joblib.load(model_path)
     clf = bundle["model"]
@@ -87,7 +88,7 @@ def main():
     feature_cols = bundle["features"]
 
     # COCO class 32 = sports ball
-    yolo_model = YOLO("yolo11m.pt")
+    yolo_model = YOLO(str(scripts_dir / "yolo11m.pt"))
 
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():

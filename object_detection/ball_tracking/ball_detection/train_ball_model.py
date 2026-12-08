@@ -182,8 +182,9 @@ def load_clips_df(clips: list[tuple[str, Path, Path]], split_name: str) -> pd.Da
 
 def main():
     scripts_dir = Path(__file__).resolve().parent
-    annotations_dir = scripts_dir / "data" / "annotations"
-    clips_dir = scripts_dir / "data" / "clips"
+    data_dir = scripts_dir.parent / "data"
+    annotations_dir = data_dir / "annotations"
+    clips_dir = data_dir / "clips"
 
     # Split unique clips randomly (70% train / 30% test) with fixed seed for reproducibility
     train_clips, test_clips = get_random_clip_splits(
@@ -235,8 +236,8 @@ def main():
     print("\nTop Feature Importances:")
     print(importances.round(4))
 
-    # Save model bundle one level above scripts/ inside weights/
-    model_out = scripts_dir.parent / "weights" / "ball_visible_rf.pkl"
+    # Save model bundle inside ball_detection/weights/
+    model_out = scripts_dir / "weights" / "ball_visible_rf.pkl"
     model_out.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump({"model": clf, "medians": medians.to_dict(), "features": feature_cols}, model_out)
     print(f"\nModel saved to {model_out}")

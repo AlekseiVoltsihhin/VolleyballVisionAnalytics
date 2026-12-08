@@ -140,12 +140,15 @@ def collect_ball_df(
 
 
 if __name__ == "__main__":
+    scripts_dir = Path(__file__).resolve().parent
+    data_dir = scripts_dir.parent / "data"
+
     YOUTUBE_URL = "https://www.youtube.com/watch?v=oP94S0rCl8E"
     match_id = "match_003"
     # Select a short active rally segment for frame-by-frame ball annotation
     start_sec, end_sec = 694, 697
 
-    clip_path = Path(f"data/clips/{match_id}_{start_sec}_{end_sec}.mp4")
+    clip_path = data_dir / "clips" / f"{match_id}_{start_sec}_{end_sec}.mp4"
 
     if not clip_path.exists():
         print("Downloading clip for ball annotation...")
@@ -159,7 +162,7 @@ if __name__ == "__main__":
         step_sec=0.06,
     )
 
-    out_csv = Path(f"data/annotations/{match_id}_{start_sec}_{end_sec}_ball_df.csv")
+    out_csv = data_dir / "annotations" / f"{match_id}_{start_sec}_{end_sec}_ball_df.csv"
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     ball_df.to_csv(out_csv, index=False)
     print(f"Saved {len(ball_df)} rows to {out_csv}")
